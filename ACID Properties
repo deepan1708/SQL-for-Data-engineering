@@ -1,0 +1,260 @@
+ACID Properties in SQL
+Overview
+
+ACID stands for Atomicity, Consistency, Isolation, and Durability.
+
+These four properties ensure that database transactions are processed reliably while maintaining data integrity, even when multiple transactions occur simultaneously or unexpected system failures happen.
+
+A transaction is a group of database operations executed as a single logical unit of work.
+
+ACID properties are particularly important in banking systems, payment processing, financial applications, and other systems that require reliable data management.
+
+1. Atomicity (All or Nothing)
+Definition
+
+Atomicity ensures that a transaction is treated as a single, indivisible unit.
+
+Either all operations within the transaction succeed, or none of them take effect.
+
+If any operation fails, the entire transaction is rolled back, preventing partial updates.
+
+Real-World Example: Netflix Subscription Payment
+
+Suppose a customer pays ₹199 for a Netflix subscription.
+
+The transaction involves two operations:
+
+Step 1: Debit ₹199 from the customer's savings account.
+
+Step 2: Credit ₹199 to the receiving account.
+
+Scenario 1: Successful Transaction
+₹199 is debited successfully.
+₹199 is credited successfully.
+The transaction is committed.
+
+Result: Payment completed successfully.
+
+Scenario 2: Failed Transaction
+₹199 is debited from the customer's account.
+The credit operation fails.
+The entire database transaction is rolled back.
+
+Result: The debit is reversed, restoring the original account balance.
+
+Key Takeaway
+
+Atomicity = All operations succeed, or no operations take effect.
+
+2. Consistency (Maintaining Data Integrity)
+Definition
+
+Consistency ensures that every successful database transaction moves the database from one valid state to another.
+
+All defined database rules, constraints, and integrity requirements must remain satisfied.
+
+Examples include:
+
+Primary key constraints
+Foreign key constraints
+Unique constraints
+Check constraints
+Application-defined business rules
+Real-World Example: Investment Account Transfer
+
+Suppose a customer maintains two investment accounts.
+
+Before Transaction:
+
+Account	Balance
+Trading Account	₹500
+Mutual Fund Account	₹300
+Total	₹800
+
+The customer transfers ₹100 from the trading account to the mutual fund account.
+
+After Successful Transaction:
+
+Account	Balance
+Trading Account	₹400
+Mutual Fund Account	₹400
+Total	₹800
+
+The combined balance remains unchanged.
+
+Inconsistent Scenario
+
+Suppose the system incorrectly records:
+
+Account	Balance
+Trading Account	₹500
+Mutual Fund Account	₹400
+Total	₹900
+
+An additional ₹100 appears without a corresponding debit.
+
+This violates the business rule that an internal transfer must preserve the total balance.
+
+Important: The database must enforce the relevant rules to prevent such inconsistencies. ACID consistency does not automatically validate every business calculation.
+
+Key Takeaway
+
+Consistency = Transactions must preserve database constraints and defined business rules.
+
+3. Isolation (Independent Concurrent Transactions)
+Definition
+
+Isolation ensures that concurrent transactions are controlled so they do not cause unintended interference.
+
+A database uses transaction isolation mechanisms to manage how simultaneous transactions interact.
+
+The exact protection depends on the configured isolation level.
+
+Real-World Example: Simultaneous Bank Withdrawals
+
+Suppose a bank account contains ₹1,000.
+
+Two transactions occur simultaneously:
+
+Transaction A: Withdraw ₹100.
+Transaction B: Withdraw ₹200.
+Expected Result
+
+Initial Balance: ₹1,000
+
+Total Withdrawal: ₹300
+
+Final Balance: ₹700
+
+Potential Problem Without Proper Concurrency Control
+
+Both transactions might read the original balance of ₹1,000 before either update is completed.
+
+Transaction A calculates:
+
+₹1,000 − ₹100 = ₹900
+
+Transaction B calculates:
+
+₹1,000 − ₹200 = ₹800
+
+If the updates are handled incorrectly, one transaction may overwrite the other's changes.
+
+This is called a Lost Update Problem.
+
+Correct Behavior
+
+With appropriate concurrency control, both successful withdrawals are reflected in the final balance.
+
+Final Balance: ₹700
+
+SQL Transaction Isolation Levels
+Isolation Level	Description
+Read Uncommitted	Lowest standard isolation level; may permit dirty reads
+Read Committed	Prevents dirty reads
+Repeatable Read	Provides stronger protection against changes observed during a transaction
+Serializable	Strongest standard isolation level; equivalent in effect to executing transactions sequentially
+
+Note: Exact isolation behavior can vary between database management systems.
+
+Key Takeaway
+
+Isolation = Concurrent transactions must interact according to the guarantees of the selected isolation level.
+
+4. Durability (Permanent Changes)
+Definition
+
+Durability guarantees that once a database transaction has been successfully committed, its changes remain permanently recorded, even if the system experiences a failure.
+
+Failures may include:
+
+Power outages
+Database crashes
+Unexpected system restarts
+Real-World Example: Bank Transfer
+
+Suppose a customer transfers ₹500 from their savings account to another bank account.
+
+Step 1: ₹500 is debited from the savings account.
+
+Step 2: ₹500 is credited to the receiving account.
+
+Step 3: The database successfully commits the transaction.
+
+Immediately afterward, the database server crashes.
+
+What Happens After Recovery?
+
+When the database recovers:
+
+The committed debit remains recorded.
+The committed credit remains recorded.
+The completed transaction is not lost.
+
+Database systems use mechanisms such as transaction logs and recovery processes to support durability.
+
+Key Takeaway
+
+Durability = Once committed, transaction changes survive system failures.
+
+ACID Properties: Quick Comparison
+Property	Meaning	Primary Purpose
+Atomicity	All or nothing	Prevent partial transactions
+Consistency	Maintain valid database states	Protect data integrity
+Isolation	Control concurrent transactions	Prevent unwanted interference
+Durability	Preserve committed changes	Protect against data loss after failures
+ACID Properties: Interview Questions
+Q1. What does ACID stand for?
+
+ACID stands for Atomicity, Consistency, Isolation, and Durability.
+
+Q2. What is the difference between Atomicity and Consistency?
+
+Atomicity ensures that all operations within a transaction succeed together or fail together.
+
+Consistency ensures that transactions preserve database constraints and integrity rules.
+
+Q3. What happens when a transaction fails before committing?
+
+The database rolls back the transaction, ensuring that its incomplete changes do not become permanent.
+
+Q4. What is the difference between Isolation and Durability?
+
+Isolation controls interactions between concurrent transactions.
+
+Durability ensures that successfully committed changes survive system failures.
+
+Q5. Which ACID property prevents partial transactions?
+
+Atomicity.
+
+Q6. Which ACID property protects committed transactions after a database crash?
+
+Durability.
+
+Q7. What is the strongest standard transaction isolation level?
+
+Serializable.
+
+It provides results equivalent to transactions running sequentially in some order.
+
+Conclusion
+
+ACID properties are fundamental to reliable database transaction processing.
+
+Understanding these properties helps database developers and data engineers design systems that preserve data integrity, manage concurrent operations, and recover correctly from failures.
+
+Remember:
+
+A: Atomicity → All or Nothing
+C: Consistency → Maintain Data Integrity
+I: Isolation → Control Concurrent Transactions
+D: Durability → Preserve Committed Changes
+
+Author: Deepan Saravanan
+Repository: SQL Fundamentals
+Topic: Database Transactions and ACID Properties
+
+
+
+
