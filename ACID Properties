@@ -203,46 +203,6 @@ Atomicity	All or nothing	Prevent partial transactions
 Consistency	Maintain valid database states	Protect data integrity
 Isolation	Control concurrent transactions	Prevent unwanted interference
 Durability	Preserve committed changes	Protect against data loss after failures
-ACID Properties: Interview Questions
-Q1. What does ACID stand for?
-
-ACID stands for Atomicity, Consistency, Isolation, and Durability.
-
-Q2. What is the difference between Atomicity and Consistency?
-
-Atomicity ensures that all operations within a transaction succeed together or fail together.
-
-Consistency ensures that transactions preserve database constraints and integrity rules.
-
-Q3. What happens when a transaction fails before committing?
-
-The database rolls back the transaction, ensuring that its incomplete changes do not become permanent.
-
-Q4. What is the difference between Isolation and Durability?
-
-Isolation controls interactions between concurrent transactions.
-
-Durability ensures that successfully committed changes survive system failures.
-
-Q5. Which ACID property prevents partial transactions?
-
-Atomicity.
-
-Q6. Which ACID property protects committed transactions after a database crash?
-
-Durability.
-
-Q7. What is the strongest standard transaction isolation level?
-
-Serializable.
-
-It provides results equivalent to transactions running sequentially in some order.
-
-Conclusion
-
-ACID properties are fundamental to reliable database transaction processing.
-
-Understanding these properties helps database developers and data engineers design systems that preserve data integrity, manage concurrent operations, and recover correctly from failures.
 
 Remember:
 
