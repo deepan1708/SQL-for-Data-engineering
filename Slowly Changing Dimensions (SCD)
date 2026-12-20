@@ -1,1 +1,375 @@
+   SLOWLY CHANGING DIMENSIONS (SCD) : END TO END IN POSTGRESQL
+   Author     : Deepan
+   Domain     : E-commerce (products, sellers, sales)
+   Re-runnable: yes, run the whole file top to bottom any number of times
 
+   WHAT IS SCD?
+   A dimension (product, seller, customer) describes the "who/what/where"
+   of a business event. Its attributes change slowly over time (a seller
+   moves, a product is renamed or re-categorised). SCD is the set of
+   techniques that decides what happens to the OLD value when that happens.
+
+   WHY WE USE SCD
+   1. Track historical data : sales made when the seller was in Seattle must
+      still report as Seattle, even after the seller moves to Los Angeles.
+   2. Data accuracy         : an update must not silently rewrite valid history.
+   3. Simple, trusted reporting : analysts can query any point in time.
+
+   TYPES COVERED
+   Type 0 : Retain original  (never changes)
+   Type 1 : Overwrite        (no history)
+   Type 2 : Add new record   (full history)      <-- most used in DE
+   Type 3 : Add new attribute(previous value only)
+   Then   : fact table join, automated Type 2 load, data quality checks
+
+   KEY TERMS
+   Business key  : ID from the source system (seller_id). Same across versions.
+   Surrogate key : warehouse-generated ID (seller_key). Unique per VERSION.
+   Open end date : 9999-12-31 means "still valid". Used instead of NULL so
+                   range joins (BETWEEN / >= and <) work without NULL handling.
+   NULL SAFETY   : always compare with IS DISTINCT FROM, never <> ,
+                   because NULL <> NULL is NULL (not TRUE) and misses changes.
+   ===================================================================== */
+
+
+/* ---------------------------------------------------------------------
+   CLEAN START (makes the file re-runnable)
+   --------------------------------------------------------------------- */
+DROP TABLE IF EXISTS fact_sales;
+DROP TABLE IF EXISTS dim_customer_type0;
+DROP TABLE IF EXISTS dim_product_type1;
+DROP TABLE IF EXISTS dim_seller_type2;
+DROP TABLE IF EXISTS dim_product_type3;
+DROP TABLE IF EXISTS dim_seller_auto;
+DROP TABLE IF EXISTS stg_seller;
+
+
+/* =====================================================================
+   TYPE 0 : RETAIN ORIGINAL
+   The value is fixed forever (signup date, date of birth). Source changes
+   to that column are ignored on purpose.
+   ===================================================================== */
+CREATE TABLE dim_customer_type0 (
+    customer_id  INT PRIMARY KEY,
+    email        VARCHAR(255),
+    signup_date  DATE            -- Type 0 column: never updated
+);
+
+INSERT INTO dim_customer_type0 VALUES (1, 'ravi@mail.com', '2022-03-01');
+
+-- Source sends a new email AND a different signup_date.
+-- Upsert updates email only; signup_date is deliberately left out of the SET.
+INSERT INTO dim_customer_type0 (customer_id, email, signup_date)
+VALUES (1, 'ravi.k@mail.com', '2025-09-09')
+ON CONFLICT (customer_id) DO UPDATE
+SET email = EXCLUDED.email;
+
+SELECT * FROM dim_customer_type0;      -- email changed, signup_date still 2022-03-01
+
+
+/* =====================================================================
+   TYPE 1 : OVERWRITE  (no history)
+   Use for : typo fixes, corrections, attributes where history has no value.
+   Trade-off: old value is lost; old reports change if re-run.
+   ===================================================================== */
+CREATE TABLE dim_product_type1 (
+    product_id     INT PRIMARY KEY,
+    product_title  VARCHAR(255),
+    category       VARCHAR(100),
+    brand          VARCHAR(100)
+);
+
+INSERT INTO dim_product_type1 (product_id, product_title, category, brand)
+VALUES (101, 'Amazon Echo Dot 3rd Gen', 'Smart Speakers', 'Amazon');
+
+SELECT * FROM dim_product_type1;                       -- BEFORE
+
+UPDATE dim_product_type1
+SET    product_title = 'Amazon Echo Dot (3rd Gen)'
+WHERE  product_id = 101;
+
+SELECT * FROM dim_product_type1;                       -- AFTER (old title is gone)
+
+-- Production pattern : one idempotent UPSERT that only touches rows that changed
+INSERT INTO dim_product_type1 AS d (product_id, product_title, category, brand)
+VALUES (101, 'Amazon Echo Dot (3rd Gen)', 'Smart Speakers', 'Amazon'),   -- unchanged -> skipped
+       (102, 'Kindle Paperwhite',         'E-Readers',      'Amazon')    -- new       -> inserted
+ON CONFLICT (product_id) DO UPDATE
+SET    product_title = EXCLUDED.product_title,
+       category      = EXCLUDED.category,
+       brand         = EXCLUDED.brand
+WHERE  (d.product_title, d.category, d.brand)
+       IS DISTINCT FROM (EXCLUDED.product_title, EXCLUDED.category, EXCLUDED.brand);
+
+SELECT * FROM dim_product_type1 ORDER BY product_id;
+
+
+/* =====================================================================
+   TYPE 2 : ADD NEW RECORD  (full history)
+   Use for : seller location, customer region, address, segment.
+   Every change = expire old row + insert new row.
+   ===================================================================== */
+CREATE TABLE dim_seller_type2 (
+    seller_key      INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,   -- surrogate key
+    seller_id       INT          NOT NULL,                          -- business key
+    seller_name     VARCHAR(255),
+    store_location  VARCHAR(255),
+    effective_date  DATE         NOT NULL,
+    end_date        DATE         NOT NULL DEFAULT DATE '9999-12-31',
+    is_current      BOOLEAN      NOT NULL DEFAULT TRUE
+);
+
+-- Rule enforced by the database: only ONE current row per seller
+CREATE UNIQUE INDEX uq_dim_seller_type2_current
+    ON dim_seller_type2 (seller_id) WHERE is_current;
+
+-- Initial load
+INSERT INTO dim_seller_type2 (seller_id, seller_name, store_location, effective_date)
+VALUES (501, 'Best Sellers Inc.', 'Seattle, WA', '2022-01-01'),
+       (502, 'Tech Hub',          'Austin, TX',  '2022-01-01');
+
+SELECT * FROM dim_seller_type2 ORDER BY seller_id, effective_date;
+
+-- CHANGE 1 : seller 501 moves to Los Angeles on 2023-01-15
+-- Both steps in ONE transaction so the dimension is never half-updated.
+BEGIN;
+
+UPDATE dim_seller_type2                      -- step 1: expire the current version
+SET    end_date = DATE '2023-01-15', is_current = FALSE
+WHERE  seller_id = 501 AND is_current;
+
+INSERT INTO dim_seller_type2                 -- step 2: insert the new version
+       (seller_id, seller_name, store_location, effective_date)
+VALUES (501, 'Best Sellers Inc.', 'Los Angeles, CA', '2023-01-15');
+
+COMMIT;
+
+-- CHANGE 2 : seller 501 moves again, to Denver on 2024-06-10
+BEGIN;
+
+UPDATE dim_seller_type2
+SET    end_date = DATE '2024-06-10', is_current = FALSE
+WHERE  seller_id = 501 AND is_current;
+
+INSERT INTO dim_seller_type2
+       (seller_id, seller_name, store_location, effective_date)
+VALUES (501, 'Best Sellers Inc.', 'Denver, CO', '2024-06-10');
+
+COMMIT;
+
+-- Full history of seller 501 : 3 rows, 2 expired + 1 current
+SELECT seller_key, seller_id, store_location, effective_date, end_date, is_current
+FROM   dim_seller_type2
+WHERE  seller_id = 501
+ORDER  BY effective_date;
+
+-- Current snapshot
+SELECT * FROM dim_seller_type2 WHERE is_current;
+
+-- Point in time : where was seller 501 on 2023-06-01 ?  (answer: Los Angeles)
+SELECT seller_id, store_location
+FROM   dim_seller_type2
+WHERE  seller_id = 501
+  AND  DATE '2023-06-01' >= effective_date
+  AND  DATE '2023-06-01' <  end_date;        -- >= start and < end: a date never matches two rows
+
+
+/* =====================================================================
+   FACT TABLE : WHY TYPE 2 MATTERS
+   The fact stores the SURROGATE key of the version valid on the sale date.
+   ===================================================================== */
+CREATE TABLE fact_sales (
+    sale_id     INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    seller_key  INT  NOT NULL REFERENCES dim_seller_type2 (seller_key),
+    product_id  INT  NOT NULL,
+    sale_date   DATE NOT NULL,
+    amount      NUMERIC(10,2) NOT NULL
+);
+
+-- Key lookup at load time: pick the seller version valid on the sale date
+INSERT INTO fact_sales (seller_key, product_id, sale_date, amount)
+SELECT d.seller_key, v.product_id, v.sale_date, v.amount
+FROM  (VALUES (501, 101, DATE '2022-06-10', 120.00),   -- Seattle era
+               (501, 101, DATE '2023-03-05',  90.00),   -- Los Angeles era
+               (501, 101, DATE '2024-08-20', 150.00),   -- Denver era
+               (502, 101, DATE '2023-05-01',  60.00)    -- Austin
+      ) AS v (seller_id, product_id, sale_date, amount)
+JOIN   dim_seller_type2 d
+       ON  d.seller_id = v.seller_id
+       AND v.sale_date >= d.effective_date
+       AND v.sale_date <  d.end_date;
+
+-- CORRECT (Type 2): sales by the location the seller had AT THE TIME
+SELECT d.store_location, SUM(f.amount) AS revenue
+FROM   fact_sales f
+JOIN   dim_seller_type2 d USING (seller_key)
+GROUP  BY d.store_location
+ORDER  BY d.store_location;
+-- Austin 60 | Denver 150 | Los Angeles 90 | Seattle 120
+
+-- WRONG (what Type 1 would give): every sale of seller 501 lands on today's city
+SELECT cur.store_location, SUM(f.amount) AS revenue
+FROM   fact_sales f
+JOIN   dim_seller_type2 hist ON hist.seller_key = f.seller_key
+JOIN   dim_seller_type2 cur  ON cur.seller_id = hist.seller_id AND cur.is_current
+GROUP  BY cur.store_location
+ORDER  BY cur.store_location;
+-- Austin 60 | Denver 360   <- Seattle and LA history erased
+
+
+/* =====================================================================
+   TYPE 3 : ADD NEW ATTRIBUTE  (previous value only)
+   Use for : a one-time re-org, "before vs after" comparison.
+   Trade-off: only ONE level of history; the second change loses the oldest value.
+   ===================================================================== */
+CREATE TABLE dim_product_type3 (
+    product_id         INT PRIMARY KEY,
+    product_title      VARCHAR(255),
+    current_category   VARCHAR(100),
+    previous_category  VARCHAR(100)
+);
+
+INSERT INTO dim_product_type3 (product_id, product_title, current_category, previous_category)
+VALUES (201, 'Amazon Fire TV Stick', 'Streaming Devices', NULL);
+
+SELECT * FROM dim_product_type3;                       -- BEFORE
+
+UPDATE dim_product_type3
+SET    previous_category = current_category,           -- right side uses the OLD value
+       current_category  = 'Media Players'
+WHERE  product_id = 201
+  AND  current_category IS DISTINCT FROM 'Media Players';   -- re-running does nothing
+
+SELECT * FROM dim_product_type3;                       -- AFTER: Media Players / Streaming Devices
+
+-- Second change : 'Streaming Devices' is lost forever (the Type 3 limitation)
+UPDATE dim_product_type3
+SET    previous_category = current_category,
+       current_category  = 'Electronics'
+WHERE  product_id = 201
+  AND  current_category IS DISTINCT FROM 'Electronics';
+
+SELECT * FROM dim_product_type3;                       -- Electronics / Media Players
+
+
+/* =====================================================================
+   AUTOMATED TYPE 2 LOAD  (how it runs in a real pipeline)
+   Staging table = today's snapshot of the source.
+   One reusable script detects changes and handles new rows.
+   ===================================================================== */
+CREATE TABLE stg_seller (
+    seller_id       INT PRIMARY KEY,
+    seller_name     VARCHAR(255),
+    store_location  VARCHAR(255)
+);
+
+CREATE TABLE dim_seller_auto (
+    seller_key      INT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    seller_id       INT  NOT NULL,
+    seller_name     VARCHAR(255),
+    store_location  VARCHAR(255),
+    effective_date  DATE NOT NULL,
+    end_date        DATE NOT NULL DEFAULT DATE '9999-12-31',
+    is_current      BOOLEAN NOT NULL DEFAULT TRUE
+);
+
+CREATE UNIQUE INDEX uq_dim_seller_auto_current
+    ON dim_seller_auto (seller_id) WHERE is_current;
+
+-- ---- Day 1 : source snapshot --------------------------------------
+INSERT INTO stg_seller VALUES
+    (601, 'Gadget World', 'Boston, MA'),
+    (602, 'Book Barn',    'Chicago, IL');
+
+-- ---- THE LOAD SCRIPT (run after every staging refresh) ------------
+BEGIN;
+
+UPDATE dim_seller_auto d                         -- 1. expire changed rows
+SET    end_date = CURRENT_DATE, is_current = FALSE
+FROM   stg_seller s
+WHERE  d.seller_id = s.seller_id
+  AND  d.is_current
+  AND  (d.seller_name, d.store_location)
+       IS DISTINCT FROM (s.seller_name, s.store_location);
+
+INSERT INTO dim_seller_auto                      -- 2. insert new + changed
+       (seller_id, seller_name, store_location, effective_date)
+SELECT s.seller_id, s.seller_name, s.store_location, CURRENT_DATE
+FROM   stg_seller s
+LEFT   JOIN dim_seller_auto d
+       ON d.seller_id = s.seller_id AND d.is_current
+WHERE  d.seller_id IS NULL;                      -- no current row = new or just expired
+
+COMMIT;
+
+SELECT * FROM dim_seller_auto ORDER BY seller_id, seller_key;   -- 2 rows
+
+-- ---- Day 2 : source changes (601 moves, 602 NULL location, 603 is new)
+UPDATE stg_seller SET store_location = 'Miami, FL' WHERE seller_id = 601;
+UPDATE stg_seller SET store_location = NULL        WHERE seller_id = 602;  -- NULL change is detected
+INSERT INTO stg_seller VALUES (603, 'Pixel Store', 'Portland, OR');
+
+-- >>> Re-run the LOAD SCRIPT block above (BEGIN ... COMMIT) <<<
+
+SELECT * FROM dim_seller_auto ORDER BY seller_id, seller_key;   -- 5 rows
+-- Run the load a THIRD time : nothing changes (idempotent, no duplicate versions)
+-- Note: loads on the same day create a zero-length expired row; as-of queries
+-- ignore it because they use  date >= effective_date AND date < end_date.
+
+
+/* =====================================================================
+   DATA QUALITY CHECKS  (all must return 0 rows)
+   ===================================================================== */
+
+-- 1. More than one current row per business key
+SELECT seller_id
+FROM   dim_seller_type2
+WHERE  is_current
+GROUP  BY seller_id
+HAVING COUNT(*) > 1;
+
+-- 2. A business key with NO current row
+SELECT seller_id
+FROM   dim_seller_type2
+GROUP  BY seller_id
+HAVING SUM(is_current::int) = 0;
+
+-- 3. Overlapping validity ranges for the same seller
+SELECT a.seller_id, a.seller_key AS key_a, b.seller_key AS key_b
+FROM   dim_seller_type2 a
+JOIN   dim_seller_type2 b
+       ON  a.seller_id  = b.seller_id
+       AND a.seller_key < b.seller_key
+       AND a.effective_date < b.end_date
+       AND b.effective_date < a.end_date;
+
+-- 4. Gaps: a version does not start where the previous one ended
+SELECT seller_id, effective_date, prev_end
+FROM  (SELECT seller_id, effective_date,
+              LAG(end_date) OVER (PARTITION BY seller_id ORDER BY effective_date) AS prev_end
+       FROM   dim_seller_type2) t
+WHERE  prev_end IS NOT NULL
+  AND  prev_end <> effective_date;
+
+-- 5. Current flag disagrees with the end date
+SELECT * FROM dim_seller_type2
+WHERE  is_current <> (end_date = DATE '9999-12-31');
+
+
+/* =====================================================================
+   QUICK COMPARISON
+   ---------------------------------------------------------------------
+   Type | History         | Rows grow | Complexity | Typical use
+   -----+-----------------+-----------+------------+--------------------------
+    0   | original only   | no        | lowest     | signup date, birth date
+    1   | none            | no        | low        | typos, email, title fixes
+    2   | full            | yes       | high       | location, region, segment
+    3   | previous only   | no        | medium     | one-time re-categorisation
+   ---------------------------------------------------------------------
+   INTERVIEW ONE-LINERS
+   - Surrogate key: needed in Type 2 because the business key repeats per version.
+   - 9999-12-31 beats NULL: range joins need no IS NULL branch.
+   - IS DISTINCT FROM: the only NULL-safe way to detect a change.
+   - Two-step load in one transaction: no half-expired dimension.
+   - Fact stores seller_key of the version valid on the sale date.
+   ===================================================================== */
