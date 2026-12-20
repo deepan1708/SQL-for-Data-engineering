@@ -1,0 +1,83 @@
+Introduction
+
+SQL (Structured Query Language) is used to interact with relational databases.
+
+SQL allows users to create database objects, retrieve information, modify records, manage permissions, and control transactions.
+
+SQL commands are commonly classified into five major categories.
+
+1. DDL (Data Definition Language)
+
+Purpose: Defines and manages database structures.
+
+Command	Description
+CREATE	Creates database objects
+ALTER	Modifies existing database structures
+DROP	Deletes database objects
+TRUNCATE	Removes all rows from a table
+RENAME	Renames database objects
+
+Example:
+
+CREATE TABLE employees (
+    employee_id INT PRIMARY KEY,
+    employee_name VARCHAR(100),
+    salary DECIMAL(10,2)
+);
+2. DML (Data Manipulation Language)
+
+Purpose: Inserts, modifies, and deletes data stored in tables.
+
+Command	Description
+INSERT	Adds new records
+UPDATE	Modifies existing records
+DELETE	Removes existing records
+
+Example:
+
+INSERT INTO employees
+(employee_id, employee_name, salary)
+VALUES (101, 'Deepan', 50000);
+3. DQL (Data Query Language)
+
+Purpose: Retrieves information from database tables.
+
+Command	Description
+SELECT	Retrieves data from tables
+
+Example:
+
+SELECT employee_id,
+       employee_name,
+       salary
+FROM employees;
+4. DCL (Data Control Language)
+
+Purpose: Controls access and permissions within databases.
+
+Command	Description
+GRANT	Provides permissions
+REVOKE	Removes permissions
+
+Example:
+
+GRANT SELECT ON employees TO analyst_user;
+5. TCL (Transaction Control Language)
+
+Purpose: Manages database transactions.
+
+Command	Description
+COMMIT	Saves transaction changes
+ROLLBACK	Reverts transaction changes
+SAVEPOINT	Creates a rollback point
+
+Example:
+
+BEGIN;
+ 
+UPDATE employees
+SET salary = 55000
+WHERE employee_id = 101;
+ 
+COMMIT;
+ 
