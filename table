@@ -1,1 +1,378 @@
+====================================================================
+                    SQL FOR DATA ENGINEERING
+====================================================================
 
+TOPIC       : CREATE TABLE
+CATEGORY    : DDL (Data Definition Language)
+DATABASE    : MySQL 8.0+
+LEVEL       : Beginner to Intermediate
+AUTHOR      : Deepan Saravanan
+
+====================================================================
+OVERVIEW
+====================================================================
+
+CREATE TABLE is a Data Definition Language (DDL) command used
+to create a new table in a relational database.
+
+A table stores information in rows and columns.
+
+For example:
+
+An employees table can store:
+- Employee ID
+- First Name
+- Last Name
+- Hire Date
+- Salary
+
+In Data Engineering, CREATE TABLE is commonly used to:
+
+1. Define database schemas.
+2. Create tables for incoming data.
+3. Store transformed datasets.
+4. Support ETL and ELT pipelines.
+5. Organize structured data.
+
+====================================================================
+TOPICS COVERED
+====================================================================
+
+01. Basic CREATE TABLE
+02. CREATE TABLE with Constraints
+03. CREATE TABLE AS SELECT (CTAS)
+04. CREATE TEMPORARY TABLE
+05. CREATE TABLE using CTE
+06. Data Engineering Applications
+07. Interview Questions
+
+====================================================================
+*/
+
+
+-- ================================================================
+-- 01. BASIC CREATE TABLE
+-- ================================================================
+
+/*
+DEFINITION:
+
+CREATE TABLE creates a new table with specified columns,
+data types, and optional constraints.
+
+COMMON DATA TYPES:
+
+INT             : Whole numbers.
+VARCHAR(n)      : Variable-length text.
+DATE            : Date values.
+DECIMAL(p,s)    : Exact decimal values.
+
+Example:
+
+DECIMAL(10,2)
+
+10 = Maximum total digits.
+2  = Digits after the decimal point.
+
+DATA ENGINEERING USE CASE:
+
+Creating tables to store incoming employee information.
+*/
+
+
+CREATE TABLE departments (
+    dept_id INT PRIMARY KEY,
+    dept_name VARCHAR(100) NOT NULL UNIQUE,
+    location VARCHAR(100) NOT NULL
+);
+
+
+CREATE TABLE employees (
+    employee_id INT PRIMARY KEY,
+    first_name VARCHAR(50) NOT NULL,
+    last_name VARCHAR(50) NOT NULL,
+    hire_date DATE NOT NULL,
+    salary DECIMAL(10,2)
+);
+
+
+-- Verify table structures.
+
+DESCRIBE departments;
+
+DESCRIBE employees;
+
+
+/*
+====================================================================
+02. CREATE TABLE WITH CONSTRAINTS
+====================================================================
+
+DEFINITION:
+
+Constraints are rules applied to table columns to maintain
+data accuracy, consistency, and integrity.
+
+IMPORTANT SQL CONSTRAINTS:
+
+PRIMARY KEY
+-----------
+Uniquely identifies each row.
+Does not allow NULL values.
+
+FOREIGN KEY
+-----------
+Creates a relationship between two tables.
+
+NOT NULL
+--------
+Prevents NULL values.
+
+UNIQUE
+------
+Prevents duplicate values.
+
+CHECK
+-----
+Ensures values satisfy a specified condition.
+
+DATA ENGINEERING USE CASE:
+
+Ensuring that incoming records follow data quality rules.
+*/
+
+
+-- Add a department reference to employees.
+
+ALTER TABLE employees
+ADD COLUMN dept_id INT;
+
+
+-- Create a foreign key relationship.
+
+ALTER TABLE employees
+ADD CONSTRAINT fk_employee_department
+FOREIGN KEY (dept_id)
+REFERENCES departments(dept_id);
+
+
+/*
+RELATIONSHIP:
+
+departments.dept_id
+        |
+        |
+        v
+employees.dept_id
+
+The foreign key ensures that a non-NULL employee department
+ID refers to an existing department.
+*/
+
+
+-- ================================================================
+-- 03. INSERT SAMPLE DATA
+-- ================================================================
+
+/*
+PURPOSE:
+
+Sample data makes the repository practical and allows
+users to execute and test SQL queries.
+
+All records below are fictional practice data.
+*/
+
+
+INSERT INTO departments (
+    dept_id,
+    dept_name,
+    location
+)
+VALUES
+    (1, 'Engineering', 'Chennai'),
+    (2, 'Finance', 'Bangalore'),
+    (3, 'Analytics', 'Hyderabad');
+
+
+INSERT INTO employees (
+    employee_id,
+    first_name,
+    last_name,
+    hire_date,
+    salary,
+    dept_id
+)
+VALUES
+    (101, 'Arun', 'Kumar', '2024-01-15', 55000.00, 1),
+    (102, 'Priya', 'Sharma', '2023-06-20', 75000.00, 2),
+    (103, 'Rahul', 'Ravi', '2022-03-10', 85000.00, 1),
+    (104, 'Divya', 'Raj', '2024-08-01', 62000.00, 3),
+    (105, 'Karthik', 'S', '2023-11-12', 45000.00, 2);
+
+
+-- Verify inserted records.
+
+SELECT *
+FROM employees;
+
+
+-- ================================================================
+-- 04. CREATE TABLE AS SELECT (CTAS)
+-- ================================================================
+
+/*
+DEFINITION:
+
+CREATE TABLE AS SELECT (CTAS) creates a new table
+using the result of a SELECT query.
+
+SYNTAX:
+
+CREATE TABLE new_table AS
+SELECT columns
+FROM existing_table
+WHERE condition;
+
+IMPORTANT:
+
+CTAS creates a physical table containing the selected data.
+
+Primary keys, foreign keys, and indexes from the source
+table are not automatically copied.
+
+DATA ENGINEERING USE CASE:
+
+Creating transformed or filtered datasets during ETL/ELT.
+
+EXAMPLE:
+
+Create a table containing employees earning more
+than 60,000.
+*/
+
+
+CREATE TABLE high_paid_employees AS
+SELECT
+    employee_id,
+    first_name,
+    last_name,
+    salary
+FROM employees
+WHERE salary > 60000;
+
+
+-- Verify created table.
+
+SELECT *
+FROM high_paid_employees;
+
+
+/*
+EXPECTED RECORDS:
+
+employee_id | first_name | salary
+------------|------------|----------
+102         | Priya      | 75000.00
+103         | Rahul      | 85000.00
+104         | Divya      | 62000.00
+
+TOTAL RECORDS: 3
+*/
+
+
+-- ================================================================
+-- 05. CREATE TEMPORARY TABLE
+-- ================================================================
+
+/*
+DEFINITION:
+
+A temporary table stores intermediate data during
+a database session.
+
+KEY CHARACTERISTICS:
+
+1. Created using CREATE TEMPORARY TABLE.
+2. Available within the current session.
+3. Automatically removed when the session ends.
+4. Useful for intermediate data processing.
+
+DATA ENGINEERING USE CASE:
+
+Temporary storage of filtered or transformed records
+during multi-step ETL operations.
+*/
+
+
+CREATE TEMPORARY TABLE temp_high_paid_employees (
+    employee_id INT,
+    salary DECIMAL(10,2)
+);
+
+
+-- Load filtered records into the temporary table.
+
+INSERT INTO temp_high_paid_employees (
+    employee_id,
+    salary
+)
+SELECT
+    employee_id,
+    salary
+FROM employees
+WHERE salary > 60000;
+
+
+-- Verify temporary table records.
+
+SELECT *
+FROM temp_high_paid_employees;
+
+
+/*
+EXPECTED OUTPUT:
+
+employee_id | salary
+------------|----------
+102         | 75000.00
+103         | 85000.00
+104         | 62000.00
+*/
+
+
+-- ================================================================
+-- 06. CREATE TABLE USING CTE
+-- ================================================================
+
+/*
+DEFINITION:
+
+CTE stands for Common Table Expression.
+
+A CTE is a named result set that exists only within
+the scope of a single SQL statement.
+
+CTEs help improve:
+
+1. Query readability.
+2. Query organization.
+3. Complex SQL transformations.
+4. Reusability within one statement.
+
+IMPORTANT:
+
+A CTE is not a permanent table.
+
+However, its result can be used to create a
+permanent table using CREATE TABLE AS SELECT.
+
+DATA ENGINEERING USE CASE:
+
+Breaking complex transformations into understandable
+steps before loading data into target tables.
+*/
+
+
+CREATE TABLE high_salary_employees_via_cte AS
+WITH high_salary_cte AS
